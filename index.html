@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jogo Medieval 3D com Texturas</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            width: 100%;
+            height: 100vh;
+            font-family: Arial, sans-serif;
+            overflow: hidden;
+        }
+        #canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            font-size: 14px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border-radius: 8px;
+            z-index: 10;
+            font-weight: bold;
+        }
+        #controls {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.85);
+            padding: 12px 20px;
+            color: #ddd;
+            border-radius: 8px;
+            text-align: center;
+            font-size: 12px;
+            z-index: 10;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        .key { background: rgba(255,255,255,0.25); padding: 3px 8px; border-radius: 3px; display: inline-block; margin: 0 3px; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="ui">
+        <div>⚔️ AVENTURA MEDIEVAL</div>
+        <div style="margin-top: 10px; font-size: 12px; opacity: 0.9;">
+            Posição: <span id="pos">0, 0, 0</span><br>
+            Estado: <span id="state">Parado</span>
+        </div>
+    </div>
+    <div id="controls">
+        <span class="key">W</span> Avançar |
+        <span class="key">A</span> Esquerda |
+        <span class="key">D</span> Direita |
+        <span class="key">S</span> Recuar |
+        <span class="key">ESPAÇO</span> Pular |
+        <span class="key">CTRL</span> Agachar
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // ========================================
+        // FUNÇÕES PARA CRIAR TEXTURAS PROCEDURAIS
+        // ========================================
+
+        function createStoneTexture(width = 512, height = 512) {
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            
+            // Cor base cinza pedra
+            ctx.fillStyle = '#8b8680';
+            ctx.fillRect(0, 0, width, height);
+            
+            // Ruído de pedra
+            const imageData = ctx.getImageData(0, 0, width, height);
+            const data = imageData.data;
+            for (let i = 0; i < data.length; i += 4) {
+                const noise = Math.random() * 40 - 20;
+                data[i] += noise;
+                data[i + 1] += noise;
+                data[i + 2] += noise;
+            }
+            ctx.putImageData(imageData, 0, 0);
+            
+            // Linhas de concreto
+            ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < height; i += 64) {
+                ctx.beginPath();
+                ctx.moveTo(0, i);
+                ctx.lineTo(width, i);
+                ctx.stroke();
+            }
+            for (let i = 0; i < width; i += 64) {
+                ctx.beginPath();
+                ctx.moveTo(i, 0);
+                ctx.lineTo(i, height);
+                ctx.stroke();
+            }
+            
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.magFilter = THREE.LinearFilter;
+            texture.minFilter = THREE.LinearFilter;
+            texture.wrapS = THREE.RepeatWrapping;
+            texture.wrapT = THREE.RepeatWrapping;
+            return texture;
+        }
+
+        function createWoodTexture(width = 512, height = 512) {
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            
+            // Gradiente madeira
+            const gradient = ctx.createLinearGradient(0, 0, 0, height);
+            gradient.addColorStop(0, '#8b6914');
+            gradient.addColorStop(0.5, '#a0782d');
+            gradient.addColorStop(1, '#7a5c1a');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, width, height);
+            
+            // Padrão de madeira
+            ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+            ctx.lineWidth = 1;
+            for (let i = 0; i < height; i += 3) {
+                const offset = Math.sin(i * 0.02) * 5;
+                ctx.beginPath();
+                ctx.moveTo(-50 + offset, i);
+                ctx.lineTo(width + 50 + offset, i);
+                ctx.stroke();
+            }
+            
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.wrapS = THREE.RepeatWrapping;
+            texture.wrapT = THREE.RepeatWrapping;
+            return texture;
+        }
+
+        function createGrassTexture(width = 512, height = 512) {
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            
+            // Cor base grama
+            ctx.fillStyle = '#2d5016';
+            ctx.fillRect(0, 0, width, height);
+            
+            // Pontos de grama
+            ctx.fillStyle = '#3d6b1f';
+            for (let i = 0; i < 3000; i++) {
+                ctx.fillRect(
+                    Math.random() * width,
+                    Math.random() * height,
+                    Math.random() * 3 + 1,
+                    Math.random() * 3 + 1
+                );
+            }
+            
+            // Sombreado
+            const imageData = ctx.getImageData(0, 0, width, height);
+            const data = imageData.data;
+            for (let i = 0; i < data.length; i += 4) {
+                const noise = Math.random() * 25 - 12;
+                data[i] += noise;
+                data[i + 1] += noise * 1.2;
+                data[i + 2] += noise;
+            }
+            ctx.putImageData(imageData, 0, 0);
+            
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.wrapS = THREE.RepeatWrapping;
+            texture.wrapT = THREE.RepeatWrapping;
+            return texture;
+        }
+
+        function createSkinTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            
+            ctx.fillStyle = '#daa66e';
+            ctx.fillRect(0, 0, 256, 256);
+            
+            // Imperfeições
+            ctx.fillStyle = 'rgba(0,0,0,0.1)';
+            for (let i = 0; i < 500; i++) {
+                ctx.fillRect(Math.random() * 256, Math.random() * 256, Math.random() * 2, Math.random() * 2);
+            }
+            
+            const texture = new THREE.CanvasTexture(canvas);
+            return texture;
+        }
+
+        function createMetalTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            
+            ctx.fillStyle = '#c0c0c0';
+            ctx.fillRect(0, 0, 256, 256);
+            
+            // Reflexos metálicos
+            const imageData = ctx.getImageData(0, 0, 256, 256);
+            const data = imageData.data;
+            for (let i = 0; i < data.length; i += 4) {
+                const noise = Math.random() * 50 - 25;
+                data[i] += noise;
+                data[i + 1] += noise;
+                data[i + 2] += noise;
+                data[i + 3] = 255;
+            }
+            ctx.putImageData(imageData, 0, 0);
+            
+            const texture = new THREE.CanvasTexture(canvas);
+            return texture;
+        }
+
+        // ========================================
+        // CONFIGURAÇÃO DA CENA 3D
+        // ========================================
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87ceeb);
+        scene.fog = new THREE.Fog(0x87ceeb, 250, 600);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 2, 5);
+        camera.lookAt(0, 1, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, canvas: document.getElementById('canvas') });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFShadowShadowMap;
+        renderer.shadowMap.resolution = 2048;
+
+        // ========================================
+        // ILUMINAÇÃO
+        // ========================================
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+        scene.add(ambientLight);
+
+        const directionalLight = new THREE.DirectionalLight(0xffffcc, 0.9);
+        directionalLight.position.set(150, 120, 80);
+        directionalLight.castShadow = true;
+        directionalLight.shadow.mapSize.width = 4096;
+        directionalLight.shadow.mapSize.height = 4096;
+        directionalLight.shadow.camera.far = 600;
+        directionalLight.shadow.camera.left = -300;
+        directionalLight.shadow.camera.right = 300;
+        directionalLight.shadow.camera.top = 300;
+        directionalLight.shadow.camera.bottom = -300;
+        directionalLight.shadow.bias = -0.0005;
+        scene.add(directionalLight);
+
+        // ========================================
+        // TERRENO (GRAMA)
+        // ========================================
+
+        const grassTexture = createGrassTexture();
+        grassTexture.repeat.set(20, 20);
+        const groundGeometry = new THREE.PlaneGeometry(400, 400);
+        const groundMaterial = new THREE.MeshLambertMaterial({ map: grassTexture });
+        const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // ========================================
+        // MATERIAIS PARA CASTELO
+        // ========================================
+
+        const stoneTexture = createStoneTexture();
+        stoneTexture.repeat.set(4, 4);
+        const stoneMaterial = new THREE.MeshLambertMaterial({ map: stoneTexture });
+        
+        const roofTexture = createWoodTexture();
+        roofTexture.repeat.set(3, 3);
+        const roofMaterial = new THREE.MeshLambertMaterial({ map: roofTexture });
+
+        // ========================================
+        // FUNÇÃO PARA CRIAR CASTELO
+        // ========================================
+
+        const createCastle = () => {
+            const castle = new THREE.Group();
+
+            // Torre 1
+            const towerGeom = new THREE.CylinderGeometry(8, 9, 35, 32);
+            const tower1 = new THREE.Mesh(towerGeom, stoneMaterial);
+            tower1.position.set(-55, 17.5, -55);
+            tower1.castShadow = true;
+            tower1.receiveShadow = true;
+            castle.add(tower1);
+
+            const roofGeom = new THREE.ConeGeometry(11, 18, 32);
+            const roof1 = new THREE.Mesh(roofGeom, roofMaterial);
+            roof1.position.set(-55, 40, -55);
+            roof1.castShadow = true;
+            castle.add(roof1);
+
+            // Contrafortes (estruturas de suporte)
+            const buttressGeom = new THREE.BoxGeometry(2, 30, 3);
+            for (let i = 0; i < 8; i++) {
+                const angle = (i / 8) * Math.PI * 2;
+                const buttress = new THREE.Mesh(buttressGeom, stoneMaterial);
+                buttress.position.set(
+                    -55 + Math.cos(angle) * 8.5,
+                    15,
+                    -55 + Math.sin(angle) * 8.5
+                );
+                buttress.castShadow = true;
+                buttress.receiveShadow = true;
+                castle.add(buttress);
+            }
+
+            // Torre 2
+            const tower2 = tower1.clone();
+            tower2.position.set(55, 17.5, -55);
+            castle.add(tower2);
+            const roof2 = roof1.clone();
+            roof2.position.set(55, 40, -55);
+            castle.add(roof2);
+
+            // Muro principal
+            const wallGeom = new THREE.BoxGeometry(140, 22, 5);
+            const wall = new THREE.Mesh(wallGeom, stoneMaterial);
+            wall.position.set(0, 11, -58);
+            wall.castShadow = true;
+            wall.receiveShadow = true;
+            castle.add(wall);
+
+            // Portão
+            const gateGeom = new THREE.BoxGeometry(25, 22, 3);
+            const gateMat = new THREE.MeshLambertMaterial({ color: 0x4a3728 });
+            const gate = new THREE.Mesh(gateGeom, gateMat);
+            gate.position.set(0, 11, -60.5);
+            gate.castShadow = true;
+            gate.receiveShadow = true;
+            castle.add(gate);
+
+            // Janelas nas torres
+            const windowGeom = new THREE.BoxGeometry(2, 2.5, 1);
+            const windowMat = new THREE.MeshLambertMaterial({ color: 0x1a1a1a });
+            for (let h = 0; h < 5; h++) {
+                for (let i = 0; i < 4; i++) {
+                    const angle = (i / 4) * Math.PI * 2;
+                    const window1 = new THREE.Mesh(windowGeom, windowMat);
+                    window1.position.set(
+                        -55 + Math.cos(angle) * 8.2,
+                        10 + h * 5,
+                        -55 + Math.sin(angle) * 8.2
+                    );
+                    castle.add(window1);
+                }
+            }
+
+            return castle;
+        };
+        const castle = createCastle();
+        scene.add(castle);
+
+        // ========================================
+        // FUNÇÃO PARA CRIAR ÁRVORES
+        // ========================================
+
+        const createTree = (x, z) => {
+            const tree = new THREE.Group();
+            const trunkGeom = new THREE.CylinderGeometry(1.2, 1.6, 9, 16);
+            const woodTexture = createWoodTexture();
+            const trunkMat = new THREE.MeshLambertMaterial({ map: woodTexture });
+            const trunk = new THREE.Mesh(trunkGeom, trunkMat);
+            trunk.position.y = 4.5;
+            trunk.castShadow = true;
+            trunk.receiveShadow = true;
+            tree.add(trunk);
+
+            // Folhagem
+            const foliageGeom = new THREE.SphereGeometry(5.5, 16, 16);
+            const foliageMat = new THREE.MeshLambertMaterial({ color: 0x1b4620 });
+            const foliage = new THREE.Mesh(foliageGeom, foliageMat);
+            foliage.position.y = 11;
+            foliage.castShadow = true;
+            foliage.receiveShadow = true;
+            tree.add(foliage);
+
+            tree.position.set(x, 0, z);
+            return tree;
+        };
+        
+        // Adicionar árvores ao redor do mapa
+        for (let i = 0; i < 12; i++) {
+            const angle = (i / 12) * Math.PI * 2;
+            const radius = 95;
+            scene.add(createTree(Math.cos(angle) * radius, Math.sin(angle) * radius));
+        }
+
+        // ========================================
+        // FUNÇÃO PARA CRIAR PERSONAGEM
+        // ========================================
+
+        const createCharacter = () => {
+            const character = new THREE.Group();
+            
+            const skinTexture = createSkinTexture();
+            const skinMat = new THREE.MeshPhongMaterial({ 
+                map: skinTexture,
+                shininess: 20
+            });
+            
+            const metalTexture = createMetalTexture();
+            const armorMat = new THREE.MeshPhongMaterial({ 
+                map: metalTexture,
+                shininess: 150,
+                side: THREE.DoubleSide
+            });
+
+            // Cabeça
+            const headGeom = new THREE.SphereGeometry(0.65, 32, 32);
+            const head = new THREE.Mesh(headGeom, skinMat);
+            head.position.y = 1.85;
+            head.castShadow = true;
+            head.receiveShadow = true;
+            character.add(head);
+
+            // Corpo (armadura)
+            const bodyGeom = new THREE.BoxGeometry(0.55, 1.25, 0.35);
+            const body = new THREE.Mesh(bodyGeom, armorMat);
+            body.position.y = 1.1;
+            body.castShadow = true;
+            body.receiveShadow = true;
+            character.add(body);
+
+            // Braços (pele)
+            const armGeom = new THREE.BoxGeometry(0.23, 1.05, 0.23);
+            const leftArm = new THREE.Mesh(armGeom, skinMat);
+            leftArm.position.set(-0.45, 1.2, 0);
+            leftArm.castShadow = true;
+            leftArm.receiveShadow = true;
+            character.add(leftArm);
+
+            const rightArm = new THREE.Mesh(armGeom, skinMat);
+            rightArm.position.set(0.45, 1.2, 0);
+            rightArm.castShadow = true;
+            rightArm.receiveShadow = true;
+            character.add(rightArm);
+
+            // Pernas (calças)
+            const legGeom = new THREE.BoxGeometry(0.28, 1.05, 0.28);
+            const pantsMat = new THREE.MeshLambertMaterial({ color: 0x3d2817 });
+            const leftLeg = new THREE.Mesh(legGeom, pantsMat);
+            leftLeg.position.set(-0.17, 0.5, 0);
+            leftLeg.castShadow = true;
+            leftLeg.receiveShadow = true;
+            leftLeg.name = 'leftLeg';
+            character.add(leftLeg);
+
+            const rightLeg = new THREE.Mesh(legGeom, pantsMat);
+            rightLeg.position.set(0.17, 0.5, 0);
+            rightLeg.castShadow = true;
+            rightLeg.receiveShadow = true;
+            rightLeg.name = 'rightLeg';
+            character.add(rightLeg);
+
+            // Espada
+            const swordGeom = new THREE.BoxGeometry(0.18, 2.2, 0.06);
+            const sword = new THREE.Mesh(swordGeom, armorMat);
+            sword.position.set(-0.7, 1.1, -0.25);
+            sword.rotation.z = Math.PI / 6;
+            sword.castShadow = true;
+            character.add(sword);
+
+            // Empunhadura
+            const handleGeom = new THREE.BoxGeometry(0.15, 0.3, 0.15);
+            const handleMat = new THREE.MeshLambertMaterial({ color: 0x8b6914 });
+            const handle = new THREE.Mesh(handleGeom, handleMat);
+            handle.position.set(-0.7, 0.3, -0.25);
+            handle.castShadow = true;
+            character.add(handle);
+
+            character.position.set(0, 0, 0);
+            character.castShadow = true;
+            return character;
+        };
+
+        const character = createCharacter();
+        scene.add(character);
+
+        // ========================================
+        // CONTROLES DO JOGADOR
+        // ========================================
+
+        const keys = {};
+        const character_state = {
+            position: { x: 0, y: 0, z: 0 },
+            velocity: { x: 0, y: 0, z: 0 },
+            jumping: false,
+            crouching: false,
+            state: 'idle',
+            direction: 0,
+            time: 0
+        };
+
+        window.addEventListener('keydown', (e) => {
+            keys[e.key.toLowerCase()] = true;
+            if (e.key === ' ') e.preventDefault();
+        });
+        window.addEventListener('keyup', (e) => {
+            keys[e.key.toLowerCase()] = false;
+        });
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ========================================
+        // LOOP DE ANIMAÇÃO
+        // ========================================
+
+        const clock = new THREE.Clock();
+
+        const animate = () => {
+            r
